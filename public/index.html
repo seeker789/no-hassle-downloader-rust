@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>No-Hassle Downloader — Universal Media Downloader (YouTube, X, TikTok &amp; More)</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="desk-surface">
+    <!-- Hardware Unit Chassis -->
+    <div class="te-chassis">
+      <!-- Corner Mechanical Fasteners -->
+      <span class="screw screw-tl" aria-hidden="true">+</span>
+      <span class="screw screw-tr" aria-hidden="true">+</span>
+      <span class="screw screw-bl" aria-hidden="true">+</span>
+      <span class="screw screw-br" aria-hidden="true">+</span>
+
+      <!-- Top Hardware Header & Grill -->
+      <header class="te-topbar">
+        <div class="te-brand">
+          <div class="te-logo-box" aria-hidden="true">
+            <span class="te-logo-glyph">NH</span>
+            <span class="te-logo-sub">DL</span>
+          </div>
+          <div class="te-brand-text">
+            <div class="te-model-tag">
+              <span class="te-model-name">No-Hassle Downloader</span>
+              <span class="te-model-ver">Rust Edition (Win64)</span>
+            </div>
+            <p class="te-brand-desc">Fast, Ad-Free Universal Media Downloader for Windows</p>
+          </div>
+        </div>
+
+        <!-- Speaker / Perforation Grill Simulation -->
+        <div class="te-grill" aria-hidden="true">
+          <div class="grill-row"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="grill-row"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="grill-row"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+
+        <!-- System Controls & Hardware Status -->
+        <div class="te-actions">
+          <div id="statusBadges" class="status-badges">
+            <span class="badge badge-muted"><span class="badge-dot"></span>Checking tools...</span>
+          </div>
+          <button id="openFolderBtn" class="btn btn-mechanical btn-ghost" title="Open downloads folder in Explorer">
+            Open Folder
+          </button>
+          <button id="settingsBtn" class="btn btn-mechanical btn-ghost" title="Configure output folder &amp; FFmpeg path">
+            Settings
+          </button>
+        </div>
+      </header>
+
+      <!-- Warning Banner -->
+      <div id="ffmpegBanner" class="te-lcd-banner banner-warn hidden" role="alert">
+        <div class="lcd-banner-content">
+          <strong>FFmpeg not found — high-quality merging requires <code>ffmpeg.exe</code></strong>
+          <p>
+            Place <code>ffmpeg.exe</code> inside <code id="workspaceDirHint"></code> next to <code>no-hassle-downloader.exe</code>, or specify path in Settings.
+          </p>
+        </div>
+        <div class="lcd-banner-actions">
+          <button id="recheckBtn" class="btn btn-mechanical btn-secondary">Re-check</button>
+          <button id="bannerSettingsBtn" class="btn btn-mechanical btn-ghost">Set FFmpeg Path</button>
+        </div>
+      </div>
+
+      <!-- Main Module Deck -->
+      <main class="te-deck">
+        <!-- Input & Configuration Panel -->
+        <section class="te-panel primary-panel">
+          <div class="panel-header">
+            <span class="panel-label">Download Setup</span>
+            <div class="panel-decor-lines" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+
+          <!-- Mode Switcher -->
+          <div class="mode-bar">
+            <div class="mode-tabs" role="tablist">
+              <button type="button" id="tabSingle" class="mode-tab active" role="tab" aria-selected="true">
+                <span class="tab-dot"></span>
+                <span>Single Video</span>
+              </button>
+              <button type="button" id="tabBatch" class="mode-tab" role="tab" aria-selected="false">
+                <span class="tab-dot"></span>
+                <span>Batch / URL List</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Single URL Section -->
+          <div id="singleSection">
+            <form id="urlForm" class="te-url-deck">
+              <div class="input-housing">
+                <input
+                  id="urlInput"
+                  type="url"
+                  placeholder="Paste URL from YouTube, X / Twitter, TikTok, Instagram, etc. (e.g. https://...)"
+                  autocomplete="off"
+                  required
+                />
+              </div>
+              <div class="deck-btn-group">
+                <button id="inspectBtn" type="button" class="btn btn-mechanical btn-secondary">
+                  Inspect Streams
+                </button>
+                <button id="downloadBtn" type="submit" class="btn btn-mechanical btn-orange">
+                  <span class="rec-led" aria-hidden="true">●</span>
+                  <span>Download Best</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Batch / URL List Section -->
+          <div id="batchSection" class="batch-section hidden">
+            <div class="batch-housing">
+              <div class="batch-header-strip">
+                <label for="batchUrlsInput">Paste Multiple Video or Playlist URLs (one per line)</label>
+                <span id="batchCountBadge" class="badge badge-muted">0 URLs detected</span>
+              </div>
+              <textarea
+                id="batchUrlsInput"
+                rows="5"
+                placeholder="Paste URLs here (one per line)...&#10;https://www.youtube.com/watch?v=...&#10;https://x.com/.../status/...&#10;https://www.tiktok.com/@.../video/...&#10;https://www.youtube.com/playlist?list=..."
+                autocomplete="off"
+                spellcheck="false"
+              ></textarea>
+              <div class="batch-toolbar">
+                <span class="te-hint-text">// Downloads up to 2 videos concurrently in queue</span>
+                <div class="batch-buttons">
+                  <button type="button" id="batchClearBtn" class="btn btn-mechanical btn-ghost btn-sm">Clear List</button>
+                  <button type="button" id="batchDownloadBtn" class="btn btn-mechanical btn-orange btn-sm" disabled>
+                    Download All in List
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="formError" class="te-error-box hidden"></div>
+
+          <!-- Single Video Preview (populated on Inspect) -->
+          <div id="previewCard" class="te-lcd-screen preview-screen hidden">
+            <div class="screen-glare" aria-hidden="true"></div>
+            <div class="preview-header">
+              <img id="previewThumb" class="preview-thumb" alt="Video thumbnail" />
+              <div class="preview-meta">
+                <div class="preview-tags">
+                  <span id="previewExtractor" class="te-chip">Media</span>
+                  <span id="previewDuration" class="te-chip te-chip-orange">00:00</span>
+                  <span id="previewViews" class="te-chip hidden">0 views</span>
+                </div>
+                <h2 id="previewTitle" class="preview-title">Untitled</h2>
+                <p id="previewUploader" class="preview-uploader"></p>
+                <div id="bestPairBox" class="te-patch-box hidden">
+                  <div class="patch-header">
+                    <span class="patch-dot"></span>
+                    <span>Best Video + Audio Pair</span>
+                  </div>
+                  <div id="bestPairDetails" class="best-pair-details"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Streams Box -->
+            <div id="streamsBox" class="streams-box">
+              <div class="streams-header">
+                <div class="streams-title-group">
+                  <span class="screen-label">Available Streams</span>
+                  <span class="streams-subtitle">Download any specific stream directly or merge with best audio</span>
+                </div>
+                <div class="streams-tabs" role="tablist">
+                  <button type="button" id="streamTabVideo" class="stream-tab active" role="tab">
+                    Video Streams (<span id="videoStreamCount">0</span>)
+                  </button>
+                  <button type="button" id="streamTabAudio" class="stream-tab" role="tab">
+                    Audio Tracks (<span id="audioStreamCount">0</span>)
+                  </button>
+                </div>
+              </div>
+              <div id="videoStreamsList" class="streams-list"></div>
+              <div id="audioStreamsList" class="streams-list hidden"></div>
+            </div>
+          </div>
+
+          <!-- Playlist Preview -->
+          <div id="playlistCard" class="te-lcd-screen playlist-screen hidden">
+            <div class="screen-glare" aria-hidden="true"></div>
+            <div class="playlist-header">
+              <div class="playlist-info">
+                <div class="playlist-tags">
+                  <span class="te-chip te-chip-purple">Playlist</span>
+                  <span id="playlistCountChip" class="te-chip">0 videos</span>
+                </div>
+                <h2 id="playlistTitle" class="playlist-title">Playlist</h2>
+                <p id="playlistUploader" class="playlist-uploader"></p>
+              </div>
+              <div class="playlist-actions">
+                <button type="button" id="playlistSelectAllBtn" class="btn btn-mechanical btn-ghost btn-sm">Select All</button>
+                <button type="button" id="playlistDeselectAllBtn" class="btn btn-mechanical btn-ghost btn-sm">Deselect All</button>
+                <button type="button" id="downloadPlaylistBtn" class="btn btn-mechanical btn-orange btn-sm">
+                  Download Playlist (<span id="playlistSelectedCount">0</span>)
+                </button>
+              </div>
+            </div>
+            <div id="playlistItemsList" class="playlist-items-list"></div>
+          </div>
+
+          <!-- Options Grid -->
+          <div class="param-deck">
+            <div class="param-header">
+              <span class="param-title">Download Options</span>
+            </div>
+            <div class="options-grid">
+              <div class="field">
+                <label for="presetSelect">Quality Preset</label>
+                <div class="te-select-wrap">
+                  <select id="presetSelect">
+                    <option value="best" selected>Best Available (Highest Video + Highest Audio)</option>
+                    <option value="2160">Up to 4K (2160p) + Best Audio</option>
+                    <option value="1440">Up to 1440p + Best Audio</option>
+                    <option value="1080">Up to 1080p + Best Audio</option>
+                    <option value="720">Up to 720p + Best Audio</option>
+                    <option value="audio">Audio Only (Highest Quality)</option>
+                    <option value="custom">Custom Stream Pairing (Inspect First)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field" id="containerField">
+                <label for="containerSelect">Merge Output Format</label>
+                <div class="te-select-wrap">
+                  <select id="containerSelect">
+                    <option value="mkv" selected>MKV — Lossless Merge (Best for AV1/VP9 + Opus)</option>
+                    <option value="mp4">MP4 — Highest Quality Merge</option>
+                    <option value="mp4-compat">MP4 — Max Compatibility (H.264 + AAC)</option>
+                    <option value="webm">WebM — Native VP9/AV1 + Opus</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field hidden" id="audioFormatField">
+                <label for="audioFormatSelect">Audio Output Format</label>
+                <div class="te-select-wrap">
+                  <select id="audioFormatSelect">
+                    <option value="mp3" selected>MP3 (Best VBR)</option>
+                    <option value="m4a">M4A (AAC)</option>
+                    <option value="opus">Opus</option>
+                    <option value="flac">FLAC (Lossless)</option>
+                    <option value="wav">WAV (Uncompressed)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Stream Pickers -->
+            <div id="customStreamsRow" class="options-grid custom-streams hidden">
+              <div class="field">
+                <label for="videoStreamSelect">Video Stream</label>
+                <div class="te-select-wrap">
+                  <select id="videoStreamSelect">
+                    <option value="">Inspect a URL to list video streams</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="audioStreamSelect">Audio Stream</label>
+                <div class="te-select-wrap">
+                  <select id="audioStreamSelect">
+                    <option value="">Inspect a URL to list audio streams</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Toggles -->
+            <div class="extras-row">
+              <label class="te-toggle">
+                <input type="checkbox" id="embedMetadata" checked />
+                <span class="toggle-indicator"></span>
+                <span class="toggle-label">Embed Metadata</span>
+              </label>
+              <label class="te-toggle">
+                <input type="checkbox" id="embedThumbnail" />
+                <span class="toggle-indicator"></span>
+                <span class="toggle-label">Embed Thumbnail</span>
+              </label>
+              <label class="te-toggle">
+                <input type="checkbox" id="subtitles" />
+                <span class="toggle-indicator"></span>
+                <span class="toggle-label">Embed Subtitles (EN)</span>
+              </label>
+              <label class="te-toggle">
+                <input type="checkbox" id="allowPlaylist" />
+                <span class="toggle-indicator"></span>
+                <span class="toggle-label">Download Full Playlist</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Download Queue Panel -->
+        <section class="te-panel queue-panel">
+          <div class="panel-header">
+            <div class="queue-title-group">
+              <span class="panel-label">Download Queue</span>
+              <div class="panel-counter">
+                <span>Total:</span>
+                <span id="jobCount" class="counter-display">0</span>
+              </div>
+            </div>
+            <button id="clearQueueBtn" class="btn btn-mechanical btn-ghost btn-sm" title="Clear completed, error, and cancelled jobs">
+              Clear Finished
+            </button>
+          </div>
+          <div id="jobsList" class="jobs-list">
+            <div class="empty-state">
+              <span class="empty-icon">[■]</span>
+              <span>Paste a link above and click <strong>Download Best</strong> to start downloading.</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Saved Files Panel -->
+        <section class="te-panel storage-panel">
+          <div class="panel-header">
+            <div class="storage-label-group">
+              <span class="panel-label">Saved Files</span>
+              <p id="outputDirLabel" class="muted-path"></p>
+            </div>
+            <button id="refreshFilesBtn" class="btn btn-mechanical btn-ghost btn-sm">Refresh</button>
+          </div>
+          <div id="filesList" class="files-list">
+            <div class="empty-state">
+              <span class="empty-icon">[□]</span>
+              <span>No downloaded files yet.</span>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Hardware Silkscreen Footer -->
+      <footer class="te-footer">
+        <span>No-Hassle Downloader</span>
+        <span>Universal Media Downloader (YouTube, X, TikTok, &amp; 1000+ Sites)</span>
+        <span>Zero Ads · Zero Watermarks · 100% Private</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal te-chassis-modal">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Settings</h2>
+        <button id="closeSettingsBtn" class="btn btn-mechanical btn-ghost btn-sm" aria-label="Close">✕</button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="field">
+          <label for="outputDirInput">Downloads Folder</label>
+          <input id="outputDirInput" type="text" placeholder="C:\...\downloads" required />
+          <span class="field-hint">Where merged video and audio files are saved.</span>
+        </div>
+        <div class="field">
+          <label for="ffmpegPathInput">Custom FFmpeg Path (Optional)</label>
+          <input id="ffmpegPathInput" type="text" placeholder="Auto-detected if left empty" />
+          <span class="field-hint">Leave empty to auto-resolve from the app or bin folder.</span>
+        </div>
+        <div id="settingsError" class="te-error-box hidden"></div>
+        <div class="modal-footer">
+          <button id="cancelSettingsBtn" type="button" class="btn btn-mechanical btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-mechanical btn-orange">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

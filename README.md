@@ -1,60 +1,41 @@
-# No-Hassle Downloader (Rust Windows Edition)
+# No-Hassle Downloader (Rust Native Windows Desktop App)
 
-A blisteringly fast, lightweight, and completely **ad-free** universal media downloader for **YouTube, X (Twitter), TikTok, Instagram, Reddit, and 1000+ supported websites** at their absolute highest quality with zero hassle.
+A blisteringly fast, tactile, and completely **ad-free** universal media downloader **native desktop app for Windows** (YouTube, X / Twitter, TikTok, Instagram, Reddit, and 1000+ supported sites) at their absolute highest quality with zero hassle.
 
-Re-engineered from the ground up in **Rust** for Windows, powered by **Tokio**, **Axum**, [yt-dlp](https://github.com/yt-dlp/yt-dlp), and [FFmpeg](https://ffmpeg.org/).
-
----
-
-## 🌟 Highlights & Advantages of the Rust Edition
-
-- **⚡ Blazing Fast & Ultra-Lightweight**: Built with a multithreaded asynchronous Tokio runtime and Axum web engine. Minimal RAM footprint and instant startup.
-- **📦 Standalone Single-Binary Architecture**: The full web dashboard (HTML5, modern CSS, and JavaScript) is embedded directly into the standalone Windows executable (`no-hassle-downloader.exe`) using `rust-embed`. It runs anywhere without needing external asset folders.
-- **🪟 True Windows Native Integration**:
-  - **No Console Flashes**: Child processes (`yt-dlp.exe`, `ffmpeg.exe`, `where.exe`, `taskkill.exe`) are launched with `CREATE_NO_WINDOW (0x08000000)` so no intrusive black command prompt windows ever flicker on your screen.
-  - **Clean Process Tree Termination**: When cancelling downloads or exiting, Windows process trees are cleanly killed with `taskkill /T /F`, preventing orphan FFmpeg processes from consuming CPU.
-  - **Smart Tool Discovery**: Automatically finds `yt-dlp.exe` and `ffmpeg.exe` in the workspace directory, `bin/`, `ffmpeg/`, `ffmpeg/bin/`, sibling directories, or the system PATH.
-  - **Automatic Browser Launch & Port Guard**: Opens your default browser to `http://127.0.0.1:3456` immediately upon launch, with automatic conflict resolution if the port is busy.
-- **🌐 1000+ Platforms Supported**: Download seamlessly from **YouTube**, **X / Twitter**, **TikTok**, **Instagram**, **Reddit**, **Twitch**, **Vimeo**, and over 1,000 other sites without watermarks or third-party web bots.
-- **🚫 100% Ad-Free & Private**: Runs entirely locally on your machine. Say goodbye to shady video-converter websites packed with pop-ups, redirects, and subscription paywalls.
-- **🎬 Highest Quality Video + Audio (Up to 4K / 8K)**: Automatically retrieves the best adaptive video and audio streams and losslessly merges them using FFmpeg into single `.mp4` or `.mkv` files.
-- **📋 Playlist & Multi-Line Batch Downloads**: Inspect playlists (download all or pick individual items) or paste multiple URLs at once with intelligent concurrent queue management (2 concurrent downloads).
-- **🔍 Stream Inspector with Direct Downloads**: Inspect any URL to view all available video resolutions, codecs (AV1, VP9, H.264), and audio formats—with direct one-click download buttons for each specific stream (merged with best audio, video-only, or audio-only).
-- **🎵 One-Click Audio Extraction**: Switch presets to extract pristine audio tracks in MP3, M4A, Opus, FLAC, or WAV.
-- **🎛️ Tactile Hardware-Inspired Interface**: Designed with industrial warm-matte chassis styling, mechanical tactile buttons, recessed dark LCD displays, and VU-meter progress bars.
-- **📡 Real-Time Progress via SSE**: Monitor live downloads with download speed, ETA, percentage progress bar, and real-time logs streamed over Server-Sent Events.
-- **📂 One-Click Explorer Access**: Open your downloaded files directly in Windows Explorer right from the web dashboard.
+Re-engineered from the ground up as a **100% native Windows desktop application** in **Rust**, powered by **eframe / egui**, **Tokio**, [yt-dlp](https://github.com/yt-dlp/yt-dlp), and [FFmpeg](https://ffmpeg.org/).
 
 ---
 
-## 🚀 Setup & Usage
+## 🌟 Highlights of the Native Desktop App
+
+- **🖥️ 100% Native Desktop Window**: No web browser, no local HTTP web server, and no open network ports. A standalone Windows desktop GUI application rendered with hardware acceleration.
+- **🎛️ Tactile Hardware-Inspired Interface**: Industrial matte chassis aesthetic with mechanical buttons, recessed LCD panels, and VU-meter style animated progress bars.
+- **⚡ Blazing Fast & Lightweight**: Backed by a multithreaded Tokio asynchronous engine for instant UI responsiveness even while downloading multiple 4K/8K media streams concurrently.
+- **📦 Single Standalone Executable**: Generates a self-contained native `.exe` (`no-hassle-downloader.exe`) with zero runtime dependencies.
+- **🪟 Deep Windows Integration**:
+  - **Zero Console Flicker**: All helper utilities (`yt-dlp.exe`, `ffmpeg.exe`, `where.exe`, `taskkill.exe`) execute with `CREATE_NO_WINDOW (0x08000000)` so no command prompts flash on screen.
+  - **Clean Process Hierarchy Termination**: When cancelling downloads or exiting the app, the process tree is cleanly terminated with `taskkill /T /F` so orphaned FFmpeg processes never linger.
+  - **Smart Tool Discovery**: Automatically searches for `yt-dlp.exe` and `ffmpeg.exe` in the workspace directory, `bin/`, `ffmpeg/`, sibling directories (such as `youtube downloader`), and system `PATH`.
+  - **One-Click Play & Explorer Access**: Direct buttons to play downloaded files in your default Windows media player and reveal files in Windows Explorer.
+- **🔍 Stream Inspector with Direct Download**: Inspect any video to see all available resolutions (4K, 1440p, 1080p, 720p, etc.), codecs (AV1, VP9, H.264), and audio bitrates—with one-click direct download buttons for each specific stream.
+- **📋 Playlist & Multi-Line Batch Downloads**: Full support for playlist parsing and multiline batch link queues with automatic concurrency management.
+- **🎵 Audio Extraction**: Extract pristine audio in MP3, M4A, Opus, FLAC, or WAV.
+- **🚫 100% Ad-Free & Private**: Completely local and open. No ads, no popups, no tracking.
+
+---
+
+## 🚀 Setup & Launch
 
 ### 1. Prerequisites
 - **Windows 10 / 11 (64-bit)**
-- **[Rust](https://rustup.rs/)** (v1.75 or higher) if building from source.
+- **`yt-dlp.exe`** and **`ffmpeg.exe`** (place in the app directory, a `bin/` subfolder, or specify a custom path in Settings).
 
-### 2. Download yt-dlp & FFmpeg
-Place `yt-dlp.exe` and `ffmpeg.exe` / `ffprobe.exe` either:
-- Directly in this folder, or
-- In a `bin/` or `ffmpeg/` subfolder, or
-- In your system PATH, or
-- In a custom path configured in the app's **Settings** dialog.
-
-1. **`yt-dlp.exe`**: Download from [yt-dlp Releases](https://github.com/yt-dlp/yt-dlp/releases/latest).
-2. **`ffmpeg.exe` and `ffprobe.exe`**: Download Windows static build from [yt-dlp/FFmpeg-Builds](https://github.com/yt-dlp/FFmpeg-Builds/releases/latest) or [gyan.dev](https://www.gyan.dev/ffmpeg/builds/).
-
-### 3. Launch the App
-
-- **One-Click Launch**: Double-click **`start.bat`**.
+### 2. Launch the Desktop App
+- **One-Click Launch**: Double-click **`start.bat`** or run **`target\release\no-hassle-downloader.exe`**.
 - **Or via Cargo**:
   ```powershell
   cargo run --release
   ```
-
-Your browser will automatically open:
-```
-http://127.0.0.1:3456
-```
 
 ---
 
@@ -63,21 +44,16 @@ http://127.0.0.1:3456
 ```text
 no-hassle-downloader-rust/
 ├── src/
-│   ├── main.rs             # Application entry point, router, port management & signal handling
-│   ├── models.rs           # Request/response structs and JSON data contracts
-│   ├── system.rs           # Tool discovery (yt-dlp, ffmpeg, ffprobe) & version detection
-│   ├── info.rs             # URL inspection & playlist/video stream extraction
-│   ├── job_manager.rs      # Queue management, process spawning, progress parsing & cancellation
-│   ├── routes.rs           # Axum REST API handlers and SSE event stream
-│   ├── config.rs           # Configuration persistence (config.json)
-│   └── assets.rs           # Dual-mode asset server (disk-first with embedded fallback)
-├── public/                 # Hardware-inspired web dashboard
-│   ├── index.html          # Clean dashboard layout
-│   ├── style.css           # Industrial hardware aesthetic
-│   └── app.js              # Client logic and live SSE listener
-├── downloads/              # Downloaded video & audio files (git-ignored)
-├── start.bat               # Windows one-click launcher
-├── Cargo.toml              # Rust crate manifest and dependencies
+│   ├── main.rs             # Application entry point, window configuration & Tokio runtime
+│   ├── app.rs              # Hardware-inspired egui desktop GUI interface & tabs
+│   ├── models.rs           # Data contracts, jobs, streams, and system status
+│   ├── system.rs           # Executable discovery (yt-dlp, ffmpeg, ffprobe) & version detection
+│   ├── info.rs             # Metadata inspection & playlist/video stream extraction
+│   ├── job_manager.rs      # Queue management, process execution, progress parsing & cancellation
+│   └── config.rs           # Configuration persistence (config.json)
+├── downloads/              # Downloaded media files (git-ignored)
+├── start.bat               # Windows one-click desktop launcher
+├── Cargo.toml              # Rust crate manifest
 ├── .gitignore              # Git ignore rules for binaries, media, and target builds
 └── README.md               # Documentation & setup guide
 ```
@@ -86,8 +62,8 @@ no-hassle-downloader-rust/
 
 ## ⚙️ Technologies Used
 
-- **Rust**: Systems programming language providing memory safety, high performance, and zero-cost abstractions.
-- **Axum & Tokio**: Modern, robust asynchronous HTTP web framework and runtime.
-- **rust-embed**: Bundles frontend assets into the binary for zero-configuration standalone distribution.
+- **Rust**: Memory-safe, high-performance systems programming language.
+- **eframe / egui**: Immediate mode GUI framework for responsive, native desktop applications.
+- **Tokio**: Asynchronous multi-threaded runtime managing background processes.
 - **yt-dlp**: The premier command-line audio/video downloader supporting 1000+ sites.
 - **FFmpeg**: Multimedia framework for lossless stream muxing and audio conversion.

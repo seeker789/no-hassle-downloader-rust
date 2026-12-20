@@ -1,15 +1,13 @@
-use crate::models::{DownloadRequest, JobView, SystemStatus};
-use chrono::Utc;
+use crate::models::{Job, JobStatus, SystemStatus};
+use egui;
 use regex::Regex;
-use std::collections::VecDeque;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::{broadcast, RwLock};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const MAX_CONCURRENT_JOBS: usize = 2;
@@ -31,163 +29,6 @@ static RE_EXTRACT: LazyLock<Regex> =
 static RE_FINAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^__FINAL_FILE__:(.+)$").unwrap());
 
-#[derive(Debug, Clone)]
-pub struct Job {
-    pub id: String,
-    pub url: String,
-    pub title: String,
-    pub thumbnail: String,
-    pub preset: String,
-    pub container: String,
-    pub status: String,
-    pub phase: String,
-    pub percent: f64,
-    pub speed: String,
-    pub eta: String,
-    pub total_size: String,
-    pub output_file: String,
-    pub output_dir: String,
-    pub command: String,
-    pub created_at: String,
-    pub finished_at: Option<String>,
-    pub error: Option<String>,
-    pub logs: VecDeque<String>,
-    pub stream_count: u32,
-    pub last_destination: String,
-    pub args: Vec<String>,
-    pub child_pid: Option<u32>,
-}
-
-impl Job {
-    pub fn to_view(&self) -> JobView {
-        JobView {
-            id: self.id.clone(),
-            url: self.url.clone(),
-            title: self.title.clone(),
-            thumbnail: self.thumbnail.clone(),
-            preset: self.preset.clone(),
-            container: self.container.clone(),
-            status: self.status.clone(),
-            phase: self.phase.clone(),
-            percent: self.percent,
-            speed: self.speed.clone(),
-            eta: self.eta.clone(),
-            total_size: self.total_size.clone(),
-            output_file: self.output_file.clone(),
-            output_dir: self.output_dir.clone(),
-            command: self.command.clone(),
-            created_at: self.created_at.clone(),
-            finished_at: self.finished_at.clone(),
-            error: self.error.clone(),
-            logs: self.logs.iter().cloned().collect(),
-        }
-    }
-
-    pub fn append_log(&mut self, raw_line: &str) {
-        let clean = raw_line.trim_end_matches(['\r', '\n']).trim_end();
-        if clean.is_empty() {
-            return;
-        }
-
-        self.logs.push_back(clean.to_string());
-        if self.logs.len() > 400 {
-            self.logs.pop_front();
-        }
-
-        self.parse_line(clean);
-    }
-
-    fn parse_line(&mut self, line: &str) {
-        if let Some(caps) = RE_DEST.captures(line) {
-            self.stream_count += 1;
-            self.last_destination = caps[1].trim().to_string();
-            if self.preset == "audio" {
-                self.phase = "Downloading audio stream".to_string();
-            } else if self.stream_count == 1 {
-                self.phase = "Downloading highest-quality video stream".to_string();
-            } else if self.stream_count == 2 {
-                self.phase = "Downloading highest-quality audio stream".to_string();
-            } else {
-                self.phase = format!("Downloading stream {}", self.stream_count);
-            }
-            return;
-        }
-
-        if let Some(caps) = RE_ALREADY.captures(line) {
-            self.output_file = caps[1].trim().to_string();
-            self.percent = 100.0;
-            self.phase = "Already downloaded".to_string();
-            return;
-        }
-
-        if let Some(caps) = RE_PROG.captures(line) {
-            if let Ok(pct) = caps[1].parse::<f64>() {
-                self.percent = pct.min(100.0);
-            }
-            if let Some(sz) = caps.get(2) {
-                self.total_size = sz.as_str().to_string();
-            }
-            if let Some(sp) = caps.get(3) {
-                let sp_str = sp.as_str();
-                if sp_str != "Unknown" {
-                    self.speed = sp_str.to_string();
-                }
-            }
-            if let Some(et) = caps.get(4) {
-                let et_str = et.as_str();
-                if et_str != "Unknown" {
-                    self.eta = et_str.to_string();
-                }
-            }
-            if self.status == "queued" {
-                self.status = "running".to_string();
-            }
-            return;
-        }
-
-        if let Some(caps) = RE_ITEM.captures(line) {
-            self.phase = format!("Downloading video {} of {}", &caps[1], &caps[2]);
-            return;
-        }
-
-        if let Some(caps) = RE_MERGE.captures(line) {
-            self.status = "merging".to_string();
-            self.phase = "Combining video + audio with FFmpeg".to_string();
-            self.percent = 99.0;
-            self.output_file = caps[1].trim().to_string();
-            self.speed.clear();
-            self.eta.clear();
-            return;
-        }
-
-        if let Some(caps) = RE_EXTRACT.captures(line) {
-            self.status = "merging".to_string();
-            self.phase = "Converting audio with FFmpeg".to_string();
-            self.percent = 99.0;
-            self.output_file = caps[1].trim().to_string();
-            return;
-        }
-
-        if let Some(caps) = RE_FINAL.captures(line) {
-            let candidate = caps[1].trim();
-            if !candidate.is_empty() && candidate != "NA" {
-                self.output_file = candidate.to_string();
-            }
-            return;
-        }
-
-        if line.starts_with("[EmbedThumbnail]") {
-            self.phase = "Embedding thumbnail".to_string();
-        } else if line.starts_with("[Metadata]") {
-            self.phase = "Embedding metadata".to_string();
-        } else if line.starts_with("[EmbedSubtitle]") {
-            self.phase = "Embedding subtitles".to_string();
-        } else if line.starts_with("ERROR:") {
-            self.error = Some(line.trim_start_matches("ERROR:").trim().to_string());
-        }
-    }
-}
-
 pub fn kill_pid_tree(pid: u32) {
     let mut cmd = std::process::Command::new("taskkill");
     cmd.args(&["/pid", &pid.to_string(), "/T", "/F"]);
@@ -205,10 +46,21 @@ pub fn sanitize_format_id(s: Option<&str>) -> String {
 }
 
 pub fn build_download_args(
-    opts: &DownloadRequest,
+    url: &str,
+    preset: &str,
+    container: &str,
+    audio_format: &str,
+    video_format_id: Option<&str>,
+    audio_format_id: Option<&str>,
+    video_only: bool,
+    audio_only: bool,
+    embed_metadata: bool,
+    embed_thumbnail: bool,
+    subtitles: bool,
+    allow_playlist: bool,
     status: &SystemStatus,
-    default_dir: &str,
-) -> (Vec<String>, PathBuf) {
+    out_dir_path: &Path,
+) -> Vec<String> {
     let mut args = vec![
         "--newline".to_string(),
         "--no-colors".to_string(),
@@ -220,7 +72,7 @@ pub fn build_download_args(
         "node".to_string(),
     ];
 
-    if !opts.allow_playlist.unwrap_or(false) {
+    if !allow_playlist {
         args.push("--no-playlist".to_string());
     }
 
@@ -233,17 +85,12 @@ pub fn build_download_args(
         }
     }
 
-    let preset = opts.preset.as_deref().unwrap_or("best");
-    let container = opts.container.as_deref().unwrap_or("mkv");
-
     if preset == "audio" {
-        let fmt = match opts.audio_format.as_deref() {
-            Some("mp3") | Some("m4a") | Some("opus") | Some("flac") | Some("wav") => {
-                opts.audio_format.as_deref().unwrap()
-            }
+        let fmt = match audio_format {
+            "mp3" | "m4a" | "opus" | "flac" | "wav" => audio_format,
             _ => "mp3",
         };
-        let a_id = sanitize_format_id(opts.audio_format_id.as_deref());
+        let a_id = sanitize_format_id(audio_format_id);
         let audio_fmt = if !a_id.is_empty() {
             format!("{}/bestaudio/best", a_id)
         } else {
@@ -261,12 +108,12 @@ pub fn build_download_args(
         let mut format_expr = "bestvideo+bestaudio/best".to_string();
 
         if preset == "custom" {
-            let v_id = sanitize_format_id(opts.video_format_id.as_deref());
-            let a_id = sanitize_format_id(opts.audio_format_id.as_deref());
+            let v_id = sanitize_format_id(video_format_id);
+            let a_id = sanitize_format_id(audio_format_id);
 
-            if opts.video_only.unwrap_or(false) && !v_id.is_empty() {
+            if video_only && !v_id.is_empty() {
                 format_expr = v_id;
-            } else if opts.audio_only.unwrap_or(false) && !a_id.is_empty() {
+            } else if audio_only && !a_id.is_empty() {
                 format_expr = a_id;
             } else if !v_id.is_empty() && !a_id.is_empty() {
                 format_expr = format!("{}+{}", v_id, a_id);
@@ -280,14 +127,12 @@ pub fn build_download_args(
                 "bestvideo[height<={}]+bestaudio/best[height<={}]/best",
                 preset, preset
             );
-        } else {
-            format_expr = "bestvideo+bestaudio/best".to_string();
         }
 
         args.push("-f".to_string());
         args.push(format_expr);
 
-        if opts.video_only.unwrap_or(false) {
+        if video_only {
             if matches!(container, "mp4" | "mkv" | "webm") {
                 args.push("--recode-video".to_string());
                 args.push(container.to_string());
@@ -303,13 +148,13 @@ pub fn build_download_args(
         }
     }
 
-    if opts.embed_metadata.unwrap_or(false) {
+    if embed_metadata {
         args.push("--embed-metadata".to_string());
     }
-    if opts.embed_thumbnail.unwrap_or(false) {
+    if embed_thumbnail {
         args.push("--embed-thumbnail".to_string());
     }
-    if opts.subtitles.unwrap_or(false) {
+    if subtitles {
         args.push("--write-subs".to_string());
         args.push("--write-auto-subs".to_string());
         args.push("--sub-langs".to_string());
@@ -317,407 +162,357 @@ pub fn build_download_args(
         args.push("--embed-subs".to_string());
     }
 
-    let out_dir_raw = opts
-        .output_dir
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(default_dir);
+    let _ = std::fs::create_dir_all(out_dir_path);
 
-    let out_dir = PathBuf::from(out_dir_raw);
-    let _ = std::fs::create_dir_all(&out_dir);
-
-    let template = if opts.allow_playlist.unwrap_or(false) {
+    let template = if allow_playlist {
         "%(playlist_index)02d - %(title)s [%(id)s].%(ext)s"
     } else {
         "%(title)s [%(id)s].%(ext)s"
     };
 
     args.push("-o".to_string());
-    args.push(out_dir.join(template).to_string_lossy().to_string());
-    args.push(opts.url.trim().to_string());
+    args.push(out_dir_path.join(template).to_string_lossy().to_string());
+    args.push(url.trim().to_string());
 
-    (args, out_dir)
+    args
 }
 
-#[derive(Clone)]
-pub struct AppState {
-    pub workspace: PathBuf,
-    pub config: Arc<RwLock<crate::models::Config>>,
-    pub jobs: Arc<RwLock<Vec<Job>>>,
+fn parse_line(job: &mut Job, line: &str) {
+    let clean = line.trim_end_matches(['\r', '\n']).trim_end();
+    if clean.is_empty() {
+        return;
+    }
+
+    job.logs.push(clean.to_string());
+    if job.logs.len() > 400 {
+        job.logs.remove(0);
+    }
+
+    if let Some(caps) = RE_DEST.captures(clean) {
+        job.stream_count += 1;
+        job.last_destination = caps[1].trim().to_string();
+        if job.preset == "audio" {
+            job.phase = "Downloading audio stream".to_string();
+        } else if job.stream_count == 1 {
+            job.phase = "Downloading video stream".to_string();
+        } else if job.stream_count == 2 {
+            job.phase = "Downloading audio stream".to_string();
+        } else {
+            job.phase = format!("Downloading stream {}", job.stream_count);
+        }
+        return;
+    }
+
+    if let Some(caps) = RE_ALREADY.captures(clean) {
+        job.output_file = caps[1].trim().to_string();
+        job.percent = 100.0;
+        job.phase = "Already downloaded".to_string();
+        return;
+    }
+
+    if let Some(caps) = RE_PROG.captures(clean) {
+        if let Ok(pct) = caps[1].parse::<f64>() {
+            job.percent = pct.min(100.0);
+        }
+        if let Some(sz) = caps.get(2) {
+            job.total_size = sz.as_str().to_string();
+        }
+        if let Some(sp) = caps.get(3) {
+            let sp_str = sp.as_str();
+            if sp_str != "Unknown" {
+                job.speed = sp_str.to_string();
+            }
+        }
+        if let Some(et) = caps.get(4) {
+            let et_str = et.as_str();
+            if et_str != "Unknown" {
+                job.eta = et_str.to_string();
+            }
+        }
+        if job.status == JobStatus::Queued {
+            job.status = JobStatus::Running;
+        }
+        return;
+    }
+
+    if let Some(caps) = RE_ITEM.captures(clean) {
+        job.phase = format!("Downloading item {} of {}", &caps[1], &caps[2]);
+        return;
+    }
+
+    if let Some(caps) = RE_MERGE.captures(clean) {
+        job.status = JobStatus::Merging;
+        job.phase = "Muxing video + audio with FFmpeg".to_string();
+        job.percent = 99.0;
+        job.output_file = caps[1].trim().to_string();
+        job.speed.clear();
+        job.eta.clear();
+        return;
+    }
+
+    if let Some(caps) = RE_EXTRACT.captures(clean) {
+        job.status = JobStatus::Merging;
+        job.phase = "Converting audio with FFmpeg".to_string();
+        job.percent = 99.0;
+        job.output_file = caps[1].trim().to_string();
+        return;
+    }
+
+    if let Some(caps) = RE_FINAL.captures(clean) {
+        let candidate = caps[1].trim();
+        if !candidate.is_empty() && candidate != "NA" {
+            job.output_file = candidate.to_string();
+        }
+        return;
+    }
+
+    if clean.starts_with("ERROR:") {
+        job.error = Some(clean.trim_start_matches("ERROR:").trim().to_string());
+    }
+}
+
+pub struct JobManager {
+    pub jobs: Arc<Mutex<Vec<Job>>>,
     pub running_count: Arc<AtomicUsize>,
-    pub sse_tx: broadcast::Sender<(String, serde_json::Value)>,
+    pub workspace: PathBuf,
 }
 
-impl AppState {
-    pub fn new(workspace: PathBuf, cfg: crate::models::Config) -> Self {
-        let (tx, _) = broadcast::channel(128);
+impl JobManager {
+    pub fn new(workspace: PathBuf) -> Self {
         Self {
-            workspace,
-            config: Arc::new(RwLock::new(cfg)),
-            jobs: Arc::new(RwLock::new(Vec::new())),
+            jobs: Arc::new(Mutex::new(Vec::new())),
             running_count: Arc::new(AtomicUsize::new(0)),
-            sse_tx: tx,
+            workspace,
         }
     }
 
-    pub fn broadcast(&self, event: &str, data: serde_json::Value) {
-        let _ = self.sse_tx.send((event.to_string(), data));
-    }
-
-    pub async fn get_system_status(&self) -> SystemStatus {
-        let cfg = self.config.read().await;
-        crate::system::get_system_status(&self.workspace, &cfg.ffmpeg_path, &cfg.output_dir).await
-    }
-
-    pub async fn queue_download_job(
-        self: &Arc<Self>,
-        opts: DownloadRequest,
-    ) -> Result<JobView, String> {
-        let status = self.get_system_status().await;
-        if !status.ytdlp.found {
-            return Err("yt-dlp.exe was not found in the workspace or system PATH.".to_string());
-        }
-        if !crate::info::is_valid_url(&opts.url) {
-            return Err("Please enter a valid http:// or https:// URL.".to_string());
-        }
-
-        let cfg = self.config.read().await;
-        let (args, out_dir) = build_download_args(&opts, &status, &cfg.output_dir);
-        drop(cfg);
-
-        // Generate 12-char hex ID
-        let id: String = (0..6)
-            .map(|_| format!("{:02x}", rand::random::<u8>()))
-            .collect();
-
-        let command_repr = format!(
-            "yt-dlp {}",
-            args.iter()
-                .map(|a| if a.contains(' ') {
-                    format!("\"{}\"", a)
-                } else {
-                    a.clone()
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-
-        let job = Job {
-            id: id.clone(),
-            url: opts.url.trim().to_string(),
-            title: opts
-                .title
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| opts.url.trim().to_string()),
-            thumbnail: opts.thumbnail.unwrap_or_default(),
-            preset: opts.preset.unwrap_or_else(|| "best".to_string()),
-            container: opts.container.unwrap_or_else(|| "mkv".to_string()),
-            status: "queued".to_string(),
-            phase: "Queued in download list...".to_string(),
-            percent: 0.0,
-            speed: String::new(),
-            eta: String::new(),
-            total_size: String::new(),
-            output_file: String::new(),
-            output_dir: out_dir.to_string_lossy().to_string(),
-            command: command_repr,
-            created_at: Utc::now().to_rfc3339(),
-            finished_at: None,
-            error: None,
-            logs: VecDeque::new(),
-            stream_count: 0,
-            last_destination: String::new(),
-            args,
-            child_pid: None,
-        };
-
-        let view = job.to_view();
+    pub fn queue_job(
+        &self,
+        job: Job,
+        status: &SystemStatus,
+        ctx: egui::Context,
+    ) {
         {
-            let mut list = self.jobs.write().await;
+            let mut list = self.jobs.lock().unwrap();
             list.push(job);
         }
-
-        self.broadcast("job-created", serde_json::to_value(&view).unwrap());
-        self.process_next_job();
-
-        Ok(view)
+        ctx.request_repaint();
+        self.process_next(status, ctx);
     }
 
-    pub fn process_next_job(self: &Arc<Self>) {
+    pub fn cancel_job(&self, job_id: &str, ctx: egui::Context) {
+        let pid_to_kill = {
+            let mut list = self.jobs.lock().unwrap();
+            if let Some(j) = list.iter_mut().find(|j| j.id == job_id) {
+                j.status = JobStatus::Cancelled;
+                j.phase = "Cancelled by user".to_string();
+                j.child_pid
+            } else {
+                None
+            }
+        };
+
+        if let Some(pid) = pid_to_kill {
+            kill_pid_tree(pid);
+        }
+        ctx.request_repaint();
+    }
+
+    pub fn clear_finished(&self, ctx: egui::Context) {
+        {
+            let mut list = self.jobs.lock().unwrap();
+            list.retain(|j| {
+                j.status == JobStatus::Running
+                    || j.status == JobStatus::Merging
+                    || j.status == JobStatus::Queued
+            });
+        }
+        ctx.request_repaint();
+    }
+
+    pub fn process_next(&self, status: &SystemStatus, ctx: egui::Context) {
         let current = self.running_count.load(Ordering::SeqCst);
         if current >= MAX_CONCURRENT_JOBS {
             return;
         }
 
-        let state = Arc::clone(self);
-        tokio::spawn(async move {
-            let mut next_job_id = None;
-            {
-                let list = state.jobs.read().await;
-                for j in list.iter() {
-                    if j.status == "queued" {
-                        next_job_id = Some(j.id.clone());
-                        break;
-                    }
-                }
-            }
+        let next_id = {
+            let list = self.jobs.lock().unwrap();
+            list.iter()
+                .find(|j| j.status == JobStatus::Queued)
+                .map(|j| j.id.clone())
+        };
 
-            if let Some(id) = next_job_id {
-                state.execute_job(&id).await;
-            }
-        });
+        if let Some(id) = next_id {
+            self.execute_job(&id, status, ctx);
+        }
     }
 
-    async fn execute_job(self: &Arc<Self>, job_id: &str) {
-        let status = self.get_system_status().await;
-        let ytdlp_path = match status.ytdlp.path {
-            Some(p) => p,
+    fn execute_job(&self, job_id: &str, status: &SystemStatus, ctx: egui::Context) {
+        let ytdlp_path = match status.ytdlp.path.as_deref() {
+            Some(p) => p.to_string(),
             None => {
-                let mut list = self.jobs.write().await;
+                let mut list = self.jobs.lock().unwrap();
                 if let Some(j) = list.iter_mut().find(|j| j.id == job_id) {
-                    j.status = "error".to_string();
+                    j.status = JobStatus::Error;
                     j.phase = "yt-dlp.exe was not found".to_string();
                     j.error = Some("yt-dlp.exe missing".to_string());
-                    j.finished_at = Some(Utc::now().to_rfc3339());
-                    let view = j.to_view();
-                    drop(list);
-                    self.broadcast("job-update", serde_json::to_value(&view).unwrap());
                 }
+                ctx.request_repaint();
                 return;
             }
         };
 
         let job_args: Vec<String>;
         {
-            let mut list = self.jobs.write().await;
+            let mut list = self.jobs.lock().unwrap();
             let j = match list.iter_mut().find(|j| j.id == job_id) {
                 Some(j) => j,
                 None => return,
             };
-            if j.status != "queued" {
+            if j.status != JobStatus::Queued {
                 return;
             }
-            j.status = "running".to_string();
+            j.status = JobStatus::Running;
             j.phase = "Starting yt-dlp...".to_string();
             job_args = j.args.clone();
-            let view = j.to_view();
-            self.broadcast("job-update", serde_json::to_value(&view).unwrap());
         }
+        ctx.request_repaint();
 
         self.running_count.fetch_add(1, Ordering::SeqCst);
 
-        let mut cmd = Command::new(&ytdlp_path);
-        cmd.args(&job_args)
-            .current_dir(&self.workspace)
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let jobs_arc = Arc::clone(&self.jobs);
+        let count_arc = Arc::clone(&self.running_count);
+        let workspace = self.workspace.clone();
+        let id_str = job_id.to_string();
+        let status_clone = status.clone();
 
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) => {
-                self.running_count.fetch_sub(1, Ordering::SeqCst);
-                let mut list = self.jobs.write().await;
-                if let Some(j) = list.iter_mut().find(|j| j.id == job_id) {
-                    j.status = "error".to_string();
-                    j.phase = "Failed to launch yt-dlp".to_string();
-                    j.error = Some(e.to_string());
-                    j.finished_at = Some(Utc::now().to_rfc3339());
-                    let view = j.to_view();
-                    drop(list);
-                    self.broadcast("job-update", serde_json::to_value(&view).unwrap());
-                }
-                self.process_next_job();
-                return;
-            }
-        };
+        tokio::spawn(async move {
+            let mut cmd = Command::new(&ytdlp_path);
+            cmd.args(&job_args)
+                .current_dir(&workspace)
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
 
-        let child_pid = child.id();
-        {
-            let mut list = self.jobs.write().await;
-            if let Some(j) = list.iter_mut().find(|j| j.id == job_id) {
-                j.child_pid = child_pid;
-            }
-        }
-
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-
-        let state_stdout = Arc::clone(self);
-        let id_stdout = job_id.to_string();
-        let stdout_handle = tokio::spawn(async move {
-            if let Some(out) = stdout {
-                let mut reader = BufReader::new(out).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    let mut list = state_stdout.jobs.write().await;
-                    if let Some(j) = list.iter_mut().find(|j| j.id == id_stdout) {
-                        j.append_log(&line);
-                        let view = j.to_view();
-                        drop(list);
-                        state_stdout.broadcast("job-update", serde_json::to_value(&view).unwrap());
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    count_arc.fetch_sub(1, Ordering::SeqCst);
+                    let mut list = jobs_arc.lock().unwrap();
+                    if let Some(j) = list.iter_mut().find(|j| j.id == id_str) {
+                        j.status = JobStatus::Error;
+                        j.phase = "Failed to spawn yt-dlp".to_string();
+                        j.error = Some(e.to_string());
                     }
+                    ctx.request_repaint();
+                    return;
                 }
-            }
-        });
-
-        let state_stderr = Arc::clone(self);
-        let id_stderr = job_id.to_string();
-        let stderr_handle = tokio::spawn(async move {
-            if let Some(err) = stderr {
-                let mut reader = BufReader::new(err).lines();
-                while let Ok(Some(line)) = reader.next_line().await {
-                    let mut list = state_stderr.jobs.write().await;
-                    if let Some(j) = list.iter_mut().find(|j| j.id == id_stderr) {
-                        j.append_log(&line);
-                        let view = j.to_view();
-                        drop(list);
-                        state_stderr.broadcast("job-update", serde_json::to_value(&view).unwrap());
-                    }
-                }
-            }
-        });
-
-        let status_res = child.wait().await;
-        let _ = stdout_handle.await;
-        let _ = stderr_handle.await;
-
-        self.running_count.fetch_sub(1, Ordering::SeqCst);
-
-        {
-            let mut list = self.jobs.write().await;
-            if let Some(j) = list.iter_mut().find(|j| j.id == job_id) {
-                j.child_pid = None;
-                j.finished_at = Some(Utc::now().to_rfc3339());
-
-                if j.status == "cancelled" {
-                    j.phase = "Cancelled by user".to_string();
-                } else {
-                    match status_res {
-                        Ok(st) if st.success() => {
-                            j.status = "completed".to_string();
-                            j.percent = 100.0;
-                            j.speed.clear();
-                            j.eta.clear();
-                            j.phase = "Completed".to_string();
-                            if j.output_file.is_empty() && !j.last_destination.is_empty() {
-                                j.output_file = j.last_destination.clone();
-                            }
-                        }
-                        Ok(st) => {
-                            j.status = "error".to_string();
-                            j.phase = format!("Exited with code {:?}", st.code());
-                            if j.error.is_none() {
-                                j.error = Some("Download failed. Expand logs for details.".to_string());
-                            }
-                        }
-                        Err(e) => {
-                            j.status = "error".to_string();
-                            j.phase = "Process error".to_string();
-                            j.error = Some(e.to_string());
-                        }
-                    }
-                }
-
-                let view = j.to_view();
-                drop(list);
-                self.broadcast("job-update", serde_json::to_value(&view).unwrap());
-            }
-        }
-
-        self.process_next_job();
-    }
-
-    pub async fn cancel_job(self: &Arc<Self>, job_id: &str) -> Option<JobView> {
-        let mut list = self.jobs.write().await;
-        let j = list.iter_mut().find(|j| j.id == job_id)?;
-
-        if j.status == "queued" {
-            j.status = "cancelled".to_string();
-            j.phase = "Cancelled by user".to_string();
-            j.finished_at = Some(Utc::now().to_rfc3339());
-            let view = j.to_view();
-            drop(list);
-            self.broadcast("job-update", serde_json::to_value(&view).unwrap());
-            self.process_next_job();
-            return Some(view);
-        }
-
-        let pid_opt = j.child_pid;
-        j.status = "cancelled".to_string();
-        j.phase = "Cancelled by user".to_string();
-        let view = j.to_view();
-        drop(list);
-
-        if let Some(pid) = pid_opt {
-            kill_pid_tree(pid);
-        }
-
-        self.broadcast("job-update", serde_json::to_value(&view).unwrap());
-        Some(view)
-    }
-
-    pub async fn clear_finished_jobs(self: &Arc<Self>) -> usize {
-        let mut list = self.jobs.write().await;
-        list.retain(|j| j.status == "running" || j.status == "merging" || j.status == "queued");
-        let remaining_views: Vec<JobView> = list.iter().map(|j| j.to_view()).collect();
-        let remaining_count = list.len();
-        drop(list);
-
-        self.broadcast(
-            "jobs-cleared",
-            serde_json::to_value(&remaining_views).unwrap(),
-        );
-        remaining_count
-    }
-
-    pub async fn list_downloaded_files(&self) -> crate::models::DownloadsListResponse {
-        let cfg = self.config.read().await;
-        let dir = PathBuf::from(&cfg.output_dir);
-        drop(cfg);
-
-        if !dir.exists() {
-            return crate::models::DownloadsListResponse {
-                output_dir: dir.to_string_lossy().to_string(),
-                files: Vec::new(),
             };
-        }
 
-        let mut files = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            for entry in entries.flatten() {
-                if let Ok(ft) = entry.file_type() {
-                    if ft.is_file() {
-                        let fname = entry.file_name().to_string_lossy().to_string();
-                        if !fname.ends_with(".part") && !fname.ends_with(".ytdl") {
-                            let metadata = entry.metadata().ok();
-                            let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
-                            let modified_at = metadata
-                                .and_then(|m| m.modified().ok())
-                                .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339())
-                                .unwrap_or_else(|| Utc::now().to_rfc3339());
-                            let ext = Path::new(&fname)
-                                .extension()
-                                .and_then(|e| e.to_str())
-                                .unwrap_or("")
-                                .to_lowercase();
+            let child_pid = child.id();
+            {
+                let mut list = jobs_arc.lock().unwrap();
+                if let Some(j) = list.iter_mut().find(|j| j.id == id_str) {
+                    j.child_pid = child_pid;
+                }
+            }
 
-                            files.push(crate::models::DownloadedFileInfo {
-                                name: fname,
-                                size,
-                                modified_at,
-                                ext,
-                            });
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+
+            let jobs_out = Arc::clone(&jobs_arc);
+            let id_out = id_str.clone();
+            let ctx_out = ctx.clone();
+            let stdout_task = tokio::spawn(async move {
+                if let Some(out) = stdout {
+                    let mut reader = BufReader::new(out).lines();
+                    while let Ok(Some(line)) = reader.next_line().await {
+                        let mut list = jobs_out.lock().unwrap();
+                        if let Some(j) = list.iter_mut().find(|j| j.id == id_out) {
+                            parse_line(j, &line);
+                        }
+                        ctx_out.request_repaint();
+                    }
+                }
+            });
+
+            let jobs_err = Arc::clone(&jobs_arc);
+            let id_err = id_str.clone();
+            let ctx_err = ctx.clone();
+            let stderr_task = tokio::spawn(async move {
+                if let Some(err) = stderr {
+                    let mut reader = BufReader::new(err).lines();
+                    while let Ok(Some(line)) = reader.next_line().await {
+                        let mut list = jobs_err.lock().unwrap();
+                        if let Some(j) = list.iter_mut().find(|j| j.id == id_err) {
+                            parse_line(j, &line);
+                        }
+                        ctx_err.request_repaint();
+                    }
+                }
+            });
+
+            let status_res = child.wait().await;
+            let _ = stdout_task.await;
+            let _ = stderr_task.await;
+
+            count_arc.fetch_sub(1, Ordering::SeqCst);
+
+            {
+                let mut list = jobs_arc.lock().unwrap();
+                if let Some(j) = list.iter_mut().find(|j| j.id == id_str) {
+                    j.child_pid = None;
+
+                    if j.status == JobStatus::Cancelled {
+                        j.phase = "Cancelled by user".to_string();
+                    } else {
+                        match status_res {
+                            Ok(st) if st.success() => {
+                                j.status = JobStatus::Completed;
+                                j.percent = 100.0;
+                                j.speed.clear();
+                                j.eta.clear();
+                                j.phase = "Completed".to_string();
+                                if j.output_file.is_empty() && !j.last_destination.is_empty() {
+                                    j.output_file = j.last_destination.clone();
+                                }
+                            }
+                            Ok(st) => {
+                                j.status = JobStatus::Error;
+                                j.phase = format!("Exited with code {:?}", st.code());
+                                if j.error.is_none() {
+                                    j.error = Some("Download failed. Check logs.".to_string());
+                                }
+                            }
+                            Err(e) => {
+                                j.status = JobStatus::Error;
+                                j.phase = "Process error".to_string();
+                                j.error = Some(e.to_string());
+                            }
                         }
                     }
                 }
             }
-        }
 
-        files.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+            ctx.request_repaint();
 
-        crate::models::DownloadsListResponse {
-            output_dir: dir.to_string_lossy().to_string(),
-            files,
-        }
+            // Check if more jobs queued
+            let next_queued = {
+                let list = jobs_arc.lock().unwrap();
+                list.iter()
+                    .find(|j| j.status == JobStatus::Queued)
+                    .map(|j| j.id.clone())
+            };
+
+            if next_queued.is_some() {
+                let jm = JobManager {
+                    jobs: jobs_arc,
+                    running_count: count_arc,
+                    workspace,
+                };
+                jm.process_next(&status_clone, ctx);
+            }
+        });
     }
 }

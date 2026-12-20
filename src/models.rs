@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -39,126 +40,8 @@ pub struct SystemStatus {
     pub custom_ffmpeg_path: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadRequest {
-    pub url: String,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub thumbnail: Option<String>,
-    #[serde(default)]
-    pub preset: Option<String>,
-    #[serde(default)]
-    pub container: Option<String>,
-    #[serde(default)]
-    pub video_format_id: Option<String>,
-    #[serde(default)]
-    pub audio_format_id: Option<String>,
-    #[serde(default)]
-    pub video_only: Option<bool>,
-    #[serde(default)]
-    pub audio_only: Option<bool>,
-    #[serde(default)]
-    pub audio_format: Option<String>,
-    #[serde(default)]
-    pub embed_metadata: Option<bool>,
-    #[serde(default)]
-    pub embed_thumbnail: Option<bool>,
-    #[serde(default)]
-    pub subtitles: Option<bool>,
-    #[serde(default)]
-    pub allow_playlist: Option<bool>,
-    #[serde(default)]
-    pub output_dir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchItem {
-    pub url: String,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub thumbnail: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchDownloadRequest {
-    #[serde(default)]
-    pub items: Option<Vec<BatchItem>>,
-    #[serde(default)]
-    pub urls: Option<Vec<String>>,
-    #[serde(default)]
-    pub preset: Option<String>,
-    #[serde(default)]
-    pub container: Option<String>,
-    #[serde(default)]
-    pub audio_format: Option<String>,
-    #[serde(default)]
-    pub embed_metadata: Option<bool>,
-    #[serde(default)]
-    pub embed_thumbnail: Option<bool>,
-    #[serde(default)]
-    pub subtitles: Option<bool>,
-    #[serde(default)]
-    pub allow_playlist: Option<bool>,
-    #[serde(default)]
-    pub output_dir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SettingsRequest {
-    #[serde(default)]
-    pub output_dir: Option<String>,
-    #[serde(default)]
-    pub ffmpeg_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JobView {
-    pub id: String,
-    pub url: String,
-    pub title: String,
-    pub thumbnail: String,
-    pub preset: String,
-    pub container: String,
-    pub status: String, // queued | running | merging | completed | error | cancelled
-    pub phase: String,
-    pub percent: f64,
-    pub speed: String,
-    pub eta: String,
-    pub total_size: String,
-    pub output_file: String,
-    pub output_dir: String,
-    pub command: String,
-    pub created_at: String,
-    pub finished_at: Option<String>,
-    pub error: Option<String>,
-    pub logs: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadedFileInfo {
-    pub name: String,
-    pub size: u64,
-    pub modified_at: String,
-    pub ext: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DownloadsListResponse {
-    pub output_dir: String,
-    pub files: Vec<DownloadedFileInfo>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
 pub struct VideoStreamInfo {
     pub id: String,
     pub ext: String,
@@ -168,34 +51,97 @@ pub struct VideoStreamInfo {
     pub vcodec: String,
     pub acodec: Option<String>,
     pub tbr: Option<u64>,
-    pub vbr: Option<u64>,
     pub filesize: Option<u64>,
-    pub dynamic_range: Option<String>,
     pub note: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
 pub struct AudioStreamInfo {
     pub id: String,
     pub ext: String,
     pub acodec: String,
     pub abr: Option<u64>,
-    pub asr: Option<u64>,
     pub filesize: Option<u64>,
     pub note: String,
-    pub language: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
 pub struct PlaylistItemInfo {
     pub index: usize,
     pub id: String,
     pub title: String,
     pub url: String,
-    pub duration: Option<f64>,
     pub duration_string: String,
     pub uploader: String,
-    pub thumbnail: String,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub enum MediaInspection {
+    Single {
+        id: String,
+        title: String,
+        uploader: String,
+        duration_string: String,
+        video_streams: Vec<VideoStreamInfo>,
+        audio_streams: Vec<AudioStreamInfo>,
+    },
+    Playlist {
+        id: String,
+        title: String,
+        uploader: String,
+        video_count: usize,
+        entries: Vec<PlaylistItemInfo>,
+    },
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JobStatus {
+    Queued,
+    Running,
+    Merging,
+    Completed,
+    Error,
+    Cancelled,
+}
+
+impl JobStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JobStatus::Queued => "Queued",
+            JobStatus::Running => "Downloading",
+            JobStatus::Merging => "Merging FFmpeg",
+            JobStatus::Completed => "Completed",
+            JobStatus::Error => "Error",
+            JobStatus::Cancelled => "Cancelled",
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub preset: String,
+    pub container: String,
+    pub status: JobStatus,
+    pub phase: String,
+    pub percent: f64,
+    pub speed: String,
+    pub eta: String,
+    pub total_size: String,
+    pub output_file: String,
+    pub output_dir: String,
+    pub error: Option<String>,
+    pub logs: Vec<String>,
+    pub show_logs: bool,
+    pub stream_count: u32,
+    pub last_destination: String,
+    pub args: Vec<String>,
+    pub child_pid: Option<u32>,
 }

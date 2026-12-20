@@ -3,23 +3,15 @@ name = "no-hassle-downloader"
 version = "1.0.0"
 edition = "2021"
 authors = ["Süleyman can yilmaz <seeker789@users.noreply.github.com>"]
-description = "A fast, ad-free universal media downloader for Windows in Rust, powered by yt-dlp and FFmpeg."
+description = "A fast, native Windows desktop media downloader in Rust, powered by yt-dlp and FFmpeg."
 
 [dependencies]
-axum = { version = "0.7", features = ["macros"] }
-tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["io"] }
-tokio-stream = { version = "0.1", features = ["sync"] }
-tower = "0.5"
-tower-http = { version = "0.5", features = ["cors", "trace", "fs"] }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+egui = "0.31"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "process", "time", "fs", "io-util", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-rust-embed = { version = "8", features = ["mime-guess"] }
-mime_guess = "2.0"
 regex = "1.10"
-futures-util = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-open = "5"
 rand = "0.8"
+arboard = "3"

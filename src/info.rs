@@ -1,4 +1,4 @@
-use crate::models::{AudioStreamInfo, PlaylistItemInfo, VideoStreamInfo};
+use crate::models::{AudioStreamInfo, MediaInspection, PlaylistItemInfo, VideoStreamInfo};
 use serde_json::Value;
 use std::path::Path;
 use std::process::Stdio;
@@ -16,7 +16,7 @@ pub async fn fetch_media_info(
     target_url: &str,
     ytdlp_path: &Path,
     workspace: &Path,
-) -> Result<Value, String> {
+) -> Result<MediaInspection, String> {
     if !is_valid_url(target_url) {
         return Err("Please enter a valid http:// or https:// URL.".to_string());
     }
@@ -131,50 +131,25 @@ pub async fn fetch_media_info(
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let thumb = e
-                    .get("thumbnails")
-                    .and_then(|v| v.as_array())
-                    .and_then(|a| a.last())
-                    .and_then(|t| t.get("url"))
-                    .and_then(|u| u.as_str())
-                    .unwrap_or("")
-                    .to_string();
 
                 PlaylistItemInfo {
                     index: idx + 1,
                     id,
                     title,
                     url: item_url,
-                    duration,
                     duration_string,
                     uploader,
-                    thumbnail: thumb,
                 }
             })
             .collect();
 
-        let top_thumb = info
-            .get("thumbnails")
-            .and_then(|v| v.as_array())
-            .and_then(|a| a.last())
-            .and_then(|t| t.get("url"))
-            .and_then(|u| u.as_str())
-            .unwrap_or_else(|| entries.first().map(|e| e.thumbnail.as_str()).unwrap_or(""))
-            .to_string();
-
-        let playlist_resp = serde_json::json!({
-            "isPlaylist": true,
-            "id": info.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-            "title": info.get("title").and_then(|v| v.as_str()).unwrap_or("Playlist"),
-            "uploader": info.get("uploader").or_else(|| info.get("channel")).and_then(|v| v.as_str()).unwrap_or(""),
-            "videoCount": entries.len(),
-            "thumbnail": top_thumb,
-            "webpageUrl": info.get("webpage_url").and_then(|v| v.as_str()).unwrap_or(target_url.trim()),
-            "extractor": info.get("extractor_key").or_else(|| info.get("extractor")).and_then(|v| v.as_str()).unwrap_or("Playlist"),
-            "entries": entries,
+        return Ok(MediaInspection::Playlist {
+            id: info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            title: info.get("title").and_then(|v| v.as_str()).unwrap_or("Playlist").to_string(),
+            uploader: info.get("uploader").or_else(|| info.get("channel")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            video_count: entries.len(),
+            entries,
         });
-
-        return Ok(playlist_resp);
     }
 
     // Single video formats
@@ -205,15 +180,10 @@ pub async fn fetch_media_info(
                 .filter(|v| *v != "none")
                 .map(|v| v.to_string());
             let tbr = f.get("tbr").and_then(|v| v.as_f64()).map(|n| n.round() as u64);
-            let vbr = f.get("vbr").and_then(|v| v.as_f64()).map(|n| n.round() as u64);
             let filesize = f
                 .get("filesize")
                 .or_else(|| f.get("filesize_approx"))
                 .and_then(|v| v.as_u64());
-            let dynamic_range = f
-                .get("dynamic_range")
-                .and_then(|v| v.as_str())
-                .map(|v| v.to_string());
             let note = f
                 .get("format_note")
                 .and_then(|v| v.as_str())
@@ -229,9 +199,7 @@ pub async fn fetch_media_info(
                 vcodec,
                 acodec,
                 tbr,
-                vbr,
                 filesize,
-                dynamic_range,
                 note,
             }
         })
@@ -268,7 +236,6 @@ pub async fn fetch_media_info(
                 .or_else(|| f.get("tbr"))
                 .and_then(|v| v.as_f64())
                 .map(|n| n.round() as u64);
-            let asr = f.get("asr").and_then(|v| v.as_u64());
             let filesize = f
                 .get("filesize")
                 .or_else(|| f.get("filesize_approx"))
@@ -278,57 +245,37 @@ pub async fn fetch_media_info(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let language = f
-                .get("language")
-                .and_then(|v| v.as_str())
-                .map(|v| v.to_string());
 
             AudioStreamInfo {
                 id,
                 ext,
                 acodec,
                 abr,
-                asr,
                 filesize,
                 note,
-                language,
             }
         })
         .collect();
 
     audio_streams.sort_by(|a, b| b.abr.unwrap_or(0).cmp(&a.abr.unwrap_or(0)));
 
-    let best_video = video_streams.first().cloned();
-    let best_audio = audio_streams.first().cloned();
-
-    let duration = info.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let duration_string = info
         .get("duration_string")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
-        .unwrap_or_default();
+        .unwrap_or_else(|| {
+            info.get("duration")
+                .and_then(|v| v.as_f64())
+                .map(|d| format!("{}:{:02}", (d / 60.0).floor() as u64, (d % 60.0).floor() as u64))
+                .unwrap_or_default()
+        });
 
-    let top_thumb = info
-        .get("thumbnail")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    let resp = serde_json::json!({
-        "id": info.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-        "title": info.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled"),
-        "uploader": info.get("uploader").or_else(|| info.get("channel")).and_then(|v| v.as_str()).unwrap_or(""),
-        "duration": duration,
-        "durationString": duration_string,
-        "viewCount": info.get("view_count").and_then(|v| v.as_u64()),
-        "thumbnail": top_thumb,
-        "webpageUrl": info.get("webpage_url").and_then(|v| v.as_str()).unwrap_or(target_url.trim()),
-        "extractor": info.get("extractor_key").or_else(|| info.get("extractor")).and_then(|v| v.as_str()).unwrap_or(""),
-        "bestVideo": best_video,
-        "bestAudio": best_audio,
-        "videoStreams": video_streams.into_iter().take(40).collect::<Vec<_>>(),
-        "audioStreams": audio_streams.into_iter().take(25).collect::<Vec<_>>(),
-    });
-
-    Ok(resp)
+    Ok(MediaInspection::Single {
+        id: info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        title: info.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled").to_string(),
+        uploader: info.get("uploader").or_else(|| info.get("channel")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        duration_string,
+        video_streams: video_streams.into_iter().take(30).collect(),
+        audio_streams: audio_streams.into_iter().take(20).collect(),
+    })
 }

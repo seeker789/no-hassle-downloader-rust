@@ -50,6 +50,9 @@ pub struct DesktopApp {
     // Library cache
     pub library_files: Vec<LibraryItem>,
     pub library_search: String,
+
+    // App logo texture
+    pub logo_texture: Option<egui::TextureHandle>,
 }
 
 #[derive(Clone)]
@@ -115,6 +118,19 @@ impl DesktopApp {
             ))
         });
 
+        let logo_texture = {
+            let icon_bytes = include_bytes!("../icon.png");
+            if let Ok(img) = image::load_from_memory(icon_bytes) {
+                let rgba = img.to_rgba8();
+                let (width, height) = (rgba.width() as usize, rgba.height() as usize);
+                let color_image =
+                    egui::ColorImage::from_rgba_unmultiplied([width, height], rgba.as_raw());
+                Some(cc.egui_ctx.load_texture("app_logo", color_image, egui::TextureOptions::LINEAR))
+            } else {
+                None
+            }
+        };
+
         let mut app = Self {
             workspace,
             settings_output_dir: cfg.output_dir.clone(),
@@ -142,6 +158,7 @@ impl DesktopApp {
             show_settings: false,
             library_files: Vec::new(),
             library_search: String::new(),
+            logo_texture,
         };
 
         app.refresh_library();
@@ -497,34 +514,27 @@ impl eframe::App for DesktopApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    // Logo Badge
-                    let (rect, _) = ui.allocate_exact_size(Vec2::new(34.0, 34.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rect, CornerRadius::same(6), Color32::from_rgb(255, 92, 0));
-                    ui.painter().text(
-                        rect.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "NH",
-                        egui::FontId::monospace(14.0),
-                        Color32::WHITE,
-                    );
+                    // App Icon Artwork
+                    if let Some(ref tex) = self.logo_texture {
+                        ui.add(
+                            egui::Image::new(tex)
+                                .fit_to_exact_size(Vec2::new(36.0, 36.0))
+                                .corner_radius(CornerRadius::same(6)),
+                        );
+                    } else {
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), egui::Sense::hover());
+                        ui.painter().rect_filled(rect, CornerRadius::same(6), Color32::from_rgb(255, 92, 0));
+                    }
 
                     ui.add_space(8.0);
 
                     ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.heading(
-                                RichText::new("NO-HASSLE DOWNLOADER")
-                                    .strong()
-                                    .color(Color32::WHITE)
-                                    .size(15.0),
-                            );
-                            ui.label(
-                                RichText::new("RUST NATIVE WIN64")
-                                    .monospace()
-                                    .color(Color32::from_rgb(255, 122, 41))
-                                    .size(10.0),
-                            );
-                        });
+                        ui.heading(
+                            RichText::new("NO-HASSLE DOWNLOADER")
+                                .strong()
+                                .color(Color32::WHITE)
+                                .size(16.0),
+                        );
                         ui.label(
                             RichText::new("Universal Media Downloader (YouTube, X, TikTok, 1000+ sites)")
                                 .color(Color32::from_rgb(160, 160, 170))

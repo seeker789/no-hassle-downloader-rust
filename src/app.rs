@@ -2,7 +2,7 @@ use crate::config::save_config;
 use crate::info::{fetch_media_info, is_valid_url};
 use crate::job_manager::{build_download_args, JobManager};
 use crate::models::{Config, Job, JobStatus, MediaInspection, SystemStatus};
-use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Margin, Rect, RichText, Stroke, Vec2};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +49,7 @@ pub struct DesktopApp {
 
     // Library cache
     pub library_files: Vec<LibraryItem>,
+    pub library_search: String,
 }
 
 #[derive(Clone)]
@@ -61,6 +62,8 @@ pub struct LibraryItem {
 
 const PRESETS: &[(&str, &str)] = &[
     ("best", "Best Video + Audio (Up to 4K / 8K)"),
+    ("2160", "4K Ultra HD (2160p)"),
+    ("1440", "2K Quad HD (1440p)"),
     ("1080", "1080p Full HD"),
     ("720", "720p HD"),
     ("480", "480p SD"),
@@ -69,7 +72,7 @@ const PRESETS: &[(&str, &str)] = &[
 
 const CONTAINERS: &[(&str, &str)] = &[
     ("mkv", "MKV (Universal Container - Recommended)"),
-    ("mp4-compat", "MP4 (Universal H.264/AAC Playback)"),
+    ("mp4-compat", "MP4 (Universal Playback: H.264 + AAC)"),
     ("mp4", "MP4 (Lossless Merge)"),
     ("webm", "WebM"),
 ];
@@ -138,6 +141,7 @@ impl DesktopApp {
 
             show_settings: false,
             library_files: Vec::new(),
+            library_search: String::new(),
         };
 
         app.refresh_library();
@@ -208,6 +212,11 @@ impl DesktopApp {
         cmd.arg(path);
         cmd.creation_flags(CREATE_NO_WINDOW);
         let _ = cmd.spawn();
+    }
+
+    pub fn delete_library_file(&mut self, path: &Path) {
+        let _ = std::fs::remove_file(path);
+        self.refresh_library();
     }
 
     pub fn start_single_download(&mut self, ctx: egui::Context) {
@@ -429,6 +438,42 @@ impl DesktopApp {
             ctx.request_repaint();
         });
     }
+
+    /// Renders a sleek, tactile progress bar without any stuck circles or spinners
+    fn render_clean_progress_bar(&self, ui: &mut egui::Ui, percent: f64, status: &JobStatus) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), egui::Sense::hover());
+        let corner_radius = CornerRadius::same(4);
+
+        // Background track (dark recessed groove)
+        ui.painter().rect_filled(rect, corner_radius, Color32::from_rgb(14, 14, 18));
+        ui.painter().rect_stroke(rect, corner_radius, Stroke::new(1.0_f32, Color32::from_rgb(36, 36, 44)), egui::StrokeKind::Inside);
+
+        let fill_color = match status {
+            JobStatus::Queued => Color32::from_rgb(120, 120, 130),
+            JobStatus::Running => Color32::from_rgb(255, 92, 0),      // Warm neon orange
+            JobStatus::Merging => Color32::from_rgb(70, 170, 255),    // Cyan
+            JobStatus::Completed => Color32::from_rgb(60, 210, 120),  // Green
+            JobStatus::Error => Color32::from_rgb(255, 70, 70),       // Red
+            JobStatus::Cancelled => Color32::from_rgb(130, 130, 140),
+        };
+
+        let fraction = (percent / 100.0).clamp(0.0, 1.0) as f32;
+        if fraction > 0.005 {
+            let filled_width = rect.width() * fraction;
+            let filled_rect = Rect::from_min_size(rect.min, Vec2::new(filled_width, rect.height()));
+            ui.painter().rect_filled(filled_rect, corner_radius, fill_color);
+        }
+
+        // Percentage text centered cleanly over the bar
+        let text = format!("{:.1}%", percent);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            text,
+            egui::FontId::monospace(11.0),
+            Color32::WHITE,
+        );
+    }
 }
 
 static INSPECTION_SLOT: std::sync::LazyLock<
@@ -481,7 +526,7 @@ impl eframe::App for DesktopApp {
                             );
                         });
                         ui.label(
-                            RichText::new("Ad-Free Universal Media Downloader (YouTube, X, TikTok, 1000+ sites)")
+                            RichText::new("Universal Media Downloader (YouTube, X, TikTok, 1000+ sites)")
                                 .color(Color32::from_rgb(160, 160, 170))
                                 .size(11.0),
                         );
@@ -586,7 +631,7 @@ impl eframe::App for DesktopApp {
 
                         let btn = egui::Button::new(text)
                             .fill(fill)
-                            .min_size(Vec2::new(120.0, 30.0));
+                            .min_size(Vec2::new(125.0, 30.0));
 
                         if ui.add(btn).clicked() {
                             tab_to_switch = Some(target);
@@ -614,6 +659,34 @@ impl eframe::App for DesktopApp {
             if target == ActiveTab::Library {
                 self.refresh_library();
             }
+        }
+
+        // Warning banner if FFmpeg is missing
+        if !self.status.ffmpeg.found {
+            egui::TopBottomPanel::top("warning_panel")
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color32::from_rgb(45, 30, 10))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(120, 80, 20)))
+                        .inner_margin(Margin::symmetric(14, 8)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("▲ FFmpeg is missing — High-quality video merging (1080p, 4K) requires ffmpeg.exe.")
+                                .color(Color32::from_rgb(255, 190, 60))
+                                .size(12.0),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Locate FFmpeg in Settings").clicked() {
+                                self.show_settings = true;
+                            }
+                            if ui.button("Re-check").clicked() {
+                                self.refresh_tools();
+                            }
+                        });
+                    });
+                });
         }
 
         // Main Content Deck
@@ -657,7 +730,7 @@ impl DesktopApp {
                         let text_edit = egui::TextEdit::singleline(&mut self.single_url)
                             .hint_text("Paste YouTube, X/Twitter, TikTok, Instagram, Reddit, Twitch URL...")
                             .font(egui::TextStyle::Body)
-                            .desired_width(ui.available_width() - 200.0);
+                            .desired_width(ui.available_width() - 220.0);
                         ui.add(text_edit);
 
                         if ui.button(RichText::new("📋 Paste").size(12.0)).clicked() {
@@ -666,6 +739,10 @@ impl DesktopApp {
                                     self.single_url = text.trim().to_string();
                                 }
                             }
+                        }
+
+                        if ui.button(RichText::new("✕ Clear").size(12.0)).clicked() {
+                            self.single_url.clear();
                         }
 
                         if ui.button(RichText::new("🔍 Inspect").size(12.0)).clicked() {
@@ -725,7 +802,7 @@ impl DesktopApp {
                         }
                     });
 
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     ui.separator();
                     ui.add_space(8.0);
 
@@ -814,6 +891,7 @@ impl DesktopApp {
     fn ui_inspector(&mut self, ui: &mut egui::Ui, ctx: egui::Context) {
         let mut custom_dl_to_start = None;
         let mut single_dl_to_start = None;
+        let mut batch_dl_to_start = None;
 
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
@@ -841,13 +919,14 @@ impl DesktopApp {
                 return;
             }
 
-            if let Some(ref res) = self.inspection_result {
+            if let Some(ref mut res) = self.inspection_result {
                 match res {
                     Ok(MediaInspection::Single {
                         id,
                         title,
                         uploader,
                         duration_string,
+                        thumbnail_url: _,
                         video_streams,
                         audio_streams,
                     }) => {
@@ -857,7 +936,7 @@ impl DesktopApp {
                             .corner_radius(CornerRadius::same(6))
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
-                                ui.heading(title);
+                                ui.heading(title.as_str());
                                 ui.horizontal(|ui| {
                                     ui.label(format!("Channel: {}", uploader));
                                     ui.separator();
@@ -961,20 +1040,41 @@ impl DesktopApp {
                                     ui.label(format!("Channel: {}", uploader));
                                     ui.separator();
                                     ui.label(format!("Total Videos: {}", video_count));
+
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let selected_count = entries.iter().filter(|e| e.selected).count();
+                                        if ui.button(format!("⚡ Queue Selected ({} Videos)", selected_count)).clicked() {
+                                            let urls: Vec<String> = entries.iter().filter(|e| e.selected).map(|e| e.url.clone()).collect();
+                                            batch_dl_to_start = Some(urls);
+                                        }
+
+                                        if ui.button("Deselect All").clicked() {
+                                            for e in entries.iter_mut() {
+                                                e.selected = false;
+                                            }
+                                        }
+
+                                        if ui.button("Select All").clicked() {
+                                            for e in entries.iter_mut() {
+                                                e.selected = true;
+                                            }
+                                        }
+                                    });
                                 });
                             });
 
                         ui.add_space(10.0);
 
                         egui::ScrollArea::vertical().show(ui, |ui| {
-                            for item in entries {
+                            for item in entries.iter_mut() {
                                 ui.horizontal(|ui| {
+                                    ui.checkbox(&mut item.selected, "");
                                     ui.label(format!("{}.", item.index));
                                     ui.label(&item.title);
                                     ui.label(format!("({})", item.duration_string));
 
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui.button("Download Item").clicked() {
+                                        if ui.button("Download This Video").clicked() {
                                             single_dl_to_start = Some(item.url.clone());
                                         }
                                     });
@@ -1004,6 +1104,9 @@ impl DesktopApp {
         } else if let Some(url) = single_dl_to_start {
             self.single_url = url;
             self.start_single_download(ctx);
+        } else if let Some(urls) = batch_dl_to_start {
+            self.batch_text = urls.join("\n");
+            self.start_batch_download(ctx);
         }
     }
 
@@ -1071,12 +1174,8 @@ impl DesktopApp {
 
                             ui.add_space(6.0);
 
-                            // Progress bar
-                            let pct_normalized = (job.percent / 100.0).clamp(0.0, 1.0) as f32;
-                            let pbar = egui::ProgressBar::new(pct_normalized)
-                                .text(format!("{:.1}%", job.percent))
-                                .animate(job.status == JobStatus::Running || job.status == JobStatus::Merging);
-                            ui.add(pbar);
+                            // Custom sleek progress bar without stuck circles or spinners
+                            self.render_clean_progress_bar(ui, job.percent, &job.status);
 
                             ui.add_space(4.0);
 
@@ -1154,20 +1253,44 @@ impl DesktopApp {
                 });
             });
 
+            ui.add_space(6.0);
+
+            // Search Filter Bar
+            ui.horizontal(|ui| {
+                ui.label("Search:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.library_search)
+                        .hint_text("Filter files by name...")
+                        .desired_width(ui.available_width() - 80.0),
+                );
+                if ui.button("Clear").clicked() {
+                    self.library_search.clear();
+                }
+            });
+
             ui.add_space(8.0);
 
-            if self.library_files.is_empty() {
+            let search_term = self.library_search.trim().to_lowercase();
+            let filtered_files: Vec<LibraryItem> = self
+                .library_files
+                .iter()
+                .filter(|f| search_term.is_empty() || f.name.to_lowercase().contains(&search_term))
+                .cloned()
+                .collect();
+
+            if filtered_files.is_empty() {
                 ui.vertical_centered(|ui| {
                     ui.add_space(40.0);
-                    ui.label(RichText::new("No files found in downloads folder.").color(Color32::from_rgb(140, 140, 150)));
+                    ui.label(RichText::new("No files match your search.").color(Color32::from_rgb(140, 140, 150)));
                 });
                 return;
             }
 
             let mut file_to_open = None;
+            let mut file_to_delete = None;
 
             egui::ScrollArea::vertical().show(ui, |ui| {
-                for item in &self.library_files {
+                for item in &filtered_files {
                     egui::Frame::new()
                         .fill(Color32::from_rgb(26, 26, 32))
                         .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 42, 52)))
@@ -1181,6 +1304,9 @@ impl DesktopApp {
                                 });
 
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.button("🗑 Delete").clicked() {
+                                        file_to_delete = Some(item.full_path.clone());
+                                    }
                                     if ui.button("▶ Play / Open").clicked() {
                                         file_to_open = Some(item.full_path.clone());
                                     }
@@ -1194,6 +1320,9 @@ impl DesktopApp {
             if let Some(p) = file_to_open {
                 self.open_file(&p);
             }
+            if let Some(p) = file_to_delete {
+                self.delete_library_file(&p);
+            }
         });
     }
 
@@ -1201,22 +1330,36 @@ impl DesktopApp {
         egui::Window::new("Settings")
             .collapsible(false)
             .resizable(false)
-            .min_width(520.0)
+            .min_width(560.0)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new("Downloads Output Directory").strong());
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.settings_output_dir)
-                        .desired_width(ui.available_width()),
-                );
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings_output_dir)
+                            .desired_width(ui.available_width() - 90.0),
+                    );
+                    if ui.button("Browse...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                            self.settings_output_dir = path.to_string_lossy().to_string();
+                        }
+                    }
+                });
 
                 ui.add_space(10.0);
                 ui.label(RichText::new("Custom FFmpeg Path (or leave empty for auto-detect)").strong());
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.settings_ffmpeg_path)
-                        .desired_width(ui.available_width()),
-                );
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.settings_ffmpeg_path)
+                            .desired_width(ui.available_width() - 90.0),
+                    );
+                    if ui.button("Browse...").clicked() {
+                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                            self.settings_ffmpeg_path = path.to_string_lossy().to_string();
+                        }
+                    }
+                });
 
                 ui.add_space(16.0);
                 ui.separator();
@@ -1240,6 +1383,12 @@ impl DesktopApp {
                     if ui.button("Cancel").clicked() {
                         self.show_settings = false;
                     }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Re-check Tools").clicked() {
+                            self.refresh_tools();
+                        }
+                    });
                 });
             });
     }

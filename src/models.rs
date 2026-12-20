@@ -18,6 +18,7 @@ impl Default for Config {
     }
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolStatus {
@@ -28,6 +29,7 @@ pub struct ToolStatus {
     pub version: Option<String>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemStatus {
@@ -75,6 +77,7 @@ pub struct PlaylistItemInfo {
     pub url: String,
     pub duration_string: String,
     pub uploader: String,
+    pub selected: bool,
 }
 
 #[allow(dead_code)]
@@ -85,6 +88,7 @@ pub enum MediaInspection {
         title: String,
         uploader: String,
         duration_string: String,
+        thumbnail_url: Option<String>,
         video_streams: Vec<VideoStreamInfo>,
         audio_streams: Vec<AudioStreamInfo>,
     },

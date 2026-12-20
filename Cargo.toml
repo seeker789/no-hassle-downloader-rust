@@ -15,3 +15,8 @@ regex = "1.10"
 chrono = { version = "0.4", features = ["serde"] }
 rand = "0.8"
 arboard = "3"
+image = { version = "0.25", features = ["jpeg", "png", "ico"] }
+rfd = "0.15"
+
+[build-dependencies]
+winres = "0.1"

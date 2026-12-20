@@ -8,7 +8,7 @@ mod models;
 mod system;
 
 use app::DesktopApp;
-use eframe::egui::Vec2;
+use eframe::egui::{IconData, Vec2, ViewportBuilder};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 
@@ -24,6 +24,21 @@ fn cleanup_orphan_processes() {
     cmd2.args(&["/F", "/IM", "ffmpeg.exe"]);
     cmd2.creation_flags(CREATE_NO_WINDOW);
     let _ = cmd2.output();
+}
+
+fn load_app_icon() -> Option<IconData> {
+    let bytes = include_bytes!("../icon.png");
+    if let Ok(img) = image::load_from_memory(bytes) {
+        let rgba = img.to_rgba8();
+        let (width, height) = (rgba.width(), rgba.height());
+        Some(IconData {
+            rgba: rgba.into_raw(),
+            width,
+            height,
+        })
+    } else {
+        None
+    }
 }
 
 fn main() -> eframe::Result<()> {
@@ -45,11 +60,17 @@ fn main() -> eframe::Result<()> {
         current_dir
     };
 
+    let mut viewport = ViewportBuilder::default()
+        .with_title("No-Hassle Downloader — Universal Media (Windows)")
+        .with_inner_size(Vec2::new(1020.0, 720.0))
+        .with_min_inner_size(Vec2::new(840.0, 560.0));
+
+    if let Some(icon) = load_app_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+
     let native_options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("No-Hassle Downloader — Universal Media (Windows)")
-            .with_inner_size(Vec2::new(980.0, 700.0))
-            .with_min_inner_size(Vec2::new(820.0, 540.0)),
+        viewport,
         ..Default::default()
     };
 

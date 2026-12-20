@@ -139,6 +139,7 @@ pub async fn fetch_media_info(
                     url: item_url,
                     duration_string,
                     uploader,
+                    selected: true,
                 }
             })
             .collect();
@@ -270,11 +271,17 @@ pub async fn fetch_media_info(
                 .unwrap_or_default()
         });
 
+    let thumbnail_url = info
+        .get("thumbnail")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
     Ok(MediaInspection::Single {
         id: info.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         title: info.get("title").and_then(|v| v.as_str()).unwrap_or("Untitled").to_string(),
         uploader: info.get("uploader").or_else(|| info.get("channel")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
         duration_string,
+        thumbnail_url,
         video_streams: video_streams.into_iter().take(30).collect(),
         audio_streams: audio_streams.into_iter().take(20).collect(),
     })
